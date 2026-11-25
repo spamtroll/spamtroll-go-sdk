@@ -10,6 +10,7 @@ All notable changes to this project are written here. The format follows
 - The README and the `SubmitFeedback` comment no longer state the feedback limits. They change with the plan, so both now link to the [FAQ](https://spamtroll.io/faq#limits).
 
 ### Added
+- `CheckRequest.Context` (`Kind`, `Title`, `Parent`) says what the content replies to or belongs to. The API gives it to the AI stage as a hint. The SDK cuts the values to the API limits on a character boundary, cleans `Kind`, and sends nothing when the context is empty. New constants `ContextForumReply`, `ContextComment`, `ContextEmail` and `MaxContext*Bytes`.
 - First version of the SDK, with no dependencies outside the standard library.
 - `Check` and `CheckOrHam` for `POST /scan/check`.
 - `CheckBatch` and `CheckBatchOrHam` for `POST /scan/batch`.

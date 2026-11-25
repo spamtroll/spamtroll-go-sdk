@@ -44,6 +44,36 @@ func main() {
 }
 ```
 
+## Context
+
+A short reply can be fine in one place and spam in another. "Thanks, that
+worked!" under a real question is normal, but the same words under a thread
+about something else are not. Tell the API what the content belongs to with
+`Context`:
+
+```go
+res := client.CheckOrHam(ctx, &spamtroll.CheckRequest{
+	Content: post.Body,
+	Source:  spamtroll.SourceForum,
+	Context: &spamtroll.Context{
+		Kind:   spamtroll.ContextForumReply,
+		Title:  thread.Title,
+		Parent: thread.FirstPost, // or the post being answered
+	},
+})
+```
+
+All three fields are optional: `Kind` (a short lowercase word, such as
+`forum_reply`, `comment` or `email`), `Title` (the thread, the item, or the
+e-mail subject, for example "Photo published on example.com") and `Parent` (the
+text being replied to). The SDK cuts long values to the API limits (32 bytes, 500
+bytes and 8 KB) and cleans `Kind`, so a long thread never makes a scan fail.
+
+Only the AI stage reads the context, and only when the other checks cannot
+decide. It is a hint: it never makes spam safe. The text is treated as untrusted,
+like `Content`. It needs a backend that supports it; an older backend ignores the
+field.
+
 ## Fail-open
 
 An integration must never block real users because Spamtroll has a problem.

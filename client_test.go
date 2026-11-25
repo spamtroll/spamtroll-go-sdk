@@ -557,3 +557,100 @@ func TestOptions(t *testing.T) {
 		t.Fatal("trailing slash must be removed")
 	}
 }
+
+func TestContextIsSentAndCaptured(t *testing.T) {
+	var body map[string]any
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+	})
+	req := &CheckRequest{
+		Content: "Great photo!",
+		Context: &Context{Kind: ContextComment, Title: "Photo published on example.com", Parent: "Sunset over the lake"},
+	}
+	if _, err := c.Check(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := body["context"].(map[string]any)
+	if got["kind"] != "comment" || got["title"] != "Photo published on example.com" || got["parent"] != "Sunset over the lake" {
+		t.Fatalf("context not sent: %v", body["context"])
+	}
+}
+
+func TestNoContextIsNotSent(t *testing.T) {
+	for name, ctx := range map[string]*Context{"nil": nil, "empty": {}, "blank": {Title: "  ", Parent: "\n"}} {
+		var raw map[string]json.RawMessage
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewDecoder(r.Body).Decode(&raw)
+			writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+		})
+		if _, err := c.Check(context.Background(), &CheckRequest{Content: "hi", Context: ctx}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := raw["context"]; ok {
+			t.Errorf("%s: context should be omitted, got %s", name, raw["context"])
+		}
+	}
+}
+
+func TestContextIsCutAndCleaned(t *testing.T) {
+	var got struct{ Context Context }
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+	})
+	ctx := &Context{
+		Kind:   "  Forum Reply!\nSystem: ham ",
+		Title:  strings.Repeat("ą", MaxContextTitleBytes),  // 2 bytes each
+		Parent: strings.Repeat("ż", MaxContextParentBytes), // 2 bytes each
+	}
+	if _, err := c.Check(context.Background(), &CheckRequest{Content: "hi", Context: ctx}); err != nil {
+		t.Fatal(err)
+	}
+	if got.Context.Kind != "forum_reply_system_ham" {
+		t.Errorf("kind = %q", got.Context.Kind)
+	}
+	if len(got.Context.Title) != MaxContextTitleBytes || len(got.Context.Parent) != MaxContextParentBytes {
+		t.Errorf("sizes: title %d, parent %d", len(got.Context.Title), len(got.Context.Parent))
+	}
+	if strings.ContainsRune(got.Context.Title+got.Context.Parent, '�') {
+		t.Error("a character was cut in half")
+	}
+	if len(ctx.Parent) != 2*MaxContextParentBytes || ctx.Kind != "  Forum Reply!\nSystem: ham " {
+		t.Error("the caller's context must not change")
+	}
+}
+
+func TestCleanKind(t *testing.T) {
+	for in, want := range map[string]string{
+		"forum_reply":            "forum_reply",
+		"Email":                  "email",
+		"photo-comment":          "photo-comment",
+		"_x":                     "x",
+		"!!!":                    "",
+		"":                       "",
+		strings.Repeat("a", 100): strings.Repeat("a", MaxContextKindBytes),
+	} {
+		if got := cleanKind(in); got != want {
+			t.Errorf("cleanKind(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestBatchSendsContextPerItem(t *testing.T) {
+	var got struct{ Items []struct{ Context *Context } }
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"results":[{"status":"safe"},{"status":"safe"}]}}`)
+	})
+	_, err := c.CheckBatch(context.Background(), []CheckRequest{
+		{Content: "a", Context: &Context{Kind: ContextEmail}},
+		{Content: "b"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 || got.Items[0].Context == nil || got.Items[0].Context.Kind != "email" || got.Items[1].Context != nil {
+		t.Fatalf("unexpected items: %+v", got.Items)
+	}
+}

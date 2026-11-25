@@ -2,6 +2,7 @@ package spamtroll
 
 import (
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -24,6 +25,20 @@ const (
 	MaxContentBytes = 64 * 1024
 	// MaxBatchItems is the most items in one batch.
 	MaxBatchItems = 100
+	// MaxContextKindBytes, MaxContextTitleBytes and MaxContextParentBytes are
+	// the longest values the API accepts in a Context. The SDK cuts longer
+	// ones on a character boundary, so that a long parent text never makes the
+	// whole scan fail.
+	MaxContextKindBytes   = 32
+	MaxContextTitleBytes  = 500
+	MaxContextParentBytes = 8 * 1024
+)
+
+// Common values for Context.Kind. Any short lowercase word is allowed.
+const (
+	ContextForumReply = "forum_reply"
+	ContextComment    = "comment"
+	ContextEmail      = "email"
 )
 
 // Verdicts in Result.Status.
@@ -47,6 +62,25 @@ type CheckRequest struct {
 	RawMessage string `json:"raw_message,omitempty"`
 	// Headers are e-mail headers, such as From and Subject.
 	Headers map[string]string `json:"headers,omitempty"`
+	// Context says what the content replies to or belongs to. It is optional.
+	// The AI stage uses it to judge whether a short reply fits its topic.
+	Context *Context `json:"context,omitempty"`
+}
+
+// Context describes what the scanned content belongs to. All fields are
+// optional. The API treats the text as untrusted, like Content, and uses it
+// only as a hint: it never makes a spam message safe.
+type Context struct {
+	// Kind is a short lowercase word, such as ContextForumReply,
+	// ContextComment or ContextEmail. The SDK turns any other character into
+	// an underscore and cuts the word to MaxContextKindBytes.
+	Kind string `json:"kind,omitempty"`
+	// Title names the thread, the item or the e-mail subject, for example
+	// "Photo published on example.com".
+	Title string `json:"title,omitempty"`
+	// Parent is the text being replied to: the first post of a thread, the
+	// post the author answers, or the description of the commented item.
+	Parent string `json:"parent,omitempty"`
 }
 
 // ContentTruncated reports whether the content is longer than MaxContentBytes.
@@ -67,7 +101,61 @@ func (r *CheckRequest) payload() CheckRequest {
 		}
 		p.Content = p.Content[:cut]
 	}
+	p.Context = r.Context.payload()
 	return p
+}
+
+// payload returns a copy of the context that fits the API limits, or nil when
+// there is nothing to send. Like the content, it is cut instead of rejected, so
+// a long thread never turns a scan into an error.
+func (c *Context) payload() *Context {
+	if c == nil {
+		return nil
+	}
+	p := Context{
+		Kind:   cleanKind(c.Kind),
+		Title:  cutBytes(c.Title, MaxContextTitleBytes),
+		Parent: cutBytes(c.Parent, MaxContextParentBytes),
+	}
+	if p.Kind == "" && strings.TrimSpace(p.Title) == "" && strings.TrimSpace(p.Parent) == "" {
+		return nil
+	}
+	return &p
+}
+
+// cleanKind lowercases a kind and replaces every run of characters the API
+// does not allow ([a-z0-9_-], starting with a letter or digit) with one
+// underscore.
+func cleanKind(kind string) string {
+	var b strings.Builder
+	gap := false
+	for _, r := range strings.ToLower(strings.TrimSpace(kind)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			if gap && b.Len() > 0 {
+				b.WriteByte('_')
+			}
+			gap = false
+			b.WriteRune(r)
+		case (r == '_' || r == '-') && b.Len() > 0 && !gap:
+			b.WriteRune(r)
+		default:
+			gap = true
+		}
+	}
+	return strings.TrimRight(cutBytes(b.String(), MaxContextKindBytes), "_-")
+}
+
+// cutBytes shortens s to at most max bytes without splitting a character.
+func cutBytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // Symbol is one rule that matched the content.
