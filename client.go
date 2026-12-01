@@ -210,7 +210,7 @@ func (c *Client) CheckBatchOrHam(ctx context.Context, reqs []CheckRequest) []*Re
 }
 
 // CheckBatch scans up to MaxBatchItems items in one call (POST /scan/batch).
-// The API counts the whole batch as one scan for your daily quota.
+// The API counts the whole batch as one scan for your scan quota.
 //
 // On success the result has one entry for each item, in the same order. An
 // item the API could not scan is a skipped result, not an error. The same is

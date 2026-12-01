@@ -90,7 +90,7 @@ func TestCheckOrHamNeverBlocksOnFailure(t *testing.T) {
 		{"401", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 401, `{"success":false}`) }, nil, SkipAuth},
 		{"403", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 403, `{"success":false}`) }, nil, SkipAuth},
 		{"402", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, 402, `{"success":false,"error":{"code":"QUOTA_EXCEEDED","message":"Daily quota exceeded"}}`)
+			writeJSON(w, 402, `{"success":false,"error":{"code":"QUOTA_EXCEEDED","message":"Scan quota exceeded"}}`)
 		}, nil, SkipQuota},
 		{"429", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 429, `{}`) }, nil, SkipRateLimit},
 		{"422", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 422, `{}`) }, nil, SkipRejected},
@@ -137,7 +137,7 @@ func TestCheckOrHamWithoutKeyAndWithBadBaseURL(t *testing.T) {
 
 func TestCheckReturnsAPIError(t *testing.T) {
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 401, `{"success":false,"error":{"code":"QUOTA_EXCEEDED","message":"Daily quota exceeded","request_id":"req-1"}}`)
+		writeJSON(w, 401, `{"success":false,"error":{"code":"QUOTA_EXCEEDED","message":"Scan quota exceeded","request_id":"req-1"}}`)
 	})
 	_, err := c.Check(context.Background(), &CheckRequest{Content: "x"})
 	var apiErr *APIError
@@ -145,7 +145,7 @@ func TestCheckReturnsAPIError(t *testing.T) {
 		t.Fatalf("want APIError, got %v", err)
 	}
 	if apiErr.StatusCode != 401 || apiErr.Code != "QUOTA_EXCEEDED" || apiErr.RequestID != "req-1" ||
-		apiErr.Message != "Daily quota exceeded" {
+		apiErr.Message != "Scan quota exceeded" {
 		t.Fatalf("bad error: %+v", apiErr)
 	}
 	if !strings.Contains(apiErr.Error(), "QUOTA_EXCEEDED") {

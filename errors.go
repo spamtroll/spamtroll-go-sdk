@@ -59,7 +59,7 @@ const (
 	SkipNotConfigured SkipCategory = "not_configured"
 	// SkipAuth means the API refused the key (401 or 403).
 	SkipAuth SkipCategory = "auth"
-	// SkipQuota means the daily quota is used up (402).
+	// SkipQuota means the scan quota is used up (402).
 	SkipQuota SkipCategory = "quota"
 	// SkipRateLimit means you sent too many requests (429).
 	SkipRateLimit SkipCategory = "rate_limit"

@@ -12,6 +12,11 @@ no dependencies outside the standard library and needs Go 1.22 or newer.
 go get github.com/spamtroll/spamtroll-go-sdk
 ```
 
+## Scan limits
+
+See [Limits and quotas](https://spamtroll.io/faq#limits) for current scan allowances, reset times and
+request limits.
+
 ## Quick start
 
 ```go
@@ -99,7 +104,7 @@ for i, r := range results {
 ```
 
 A batch can have up to 100 items and the API counts it as one scan for your
-daily quota. The results are in the same order as the items. If the API could
+scan quota. The results are in the same order as the items. If the API could
 not scan one item, that item is a skipped result and the others are normal.
 
 ## Moderator feedback
