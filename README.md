@@ -109,6 +109,24 @@ A batch can have up to 100 items and the API counts it as one scan for your
 scan quota. The results are in the same order as the items. If the API could
 not scan one item, that item is a skipped result and the others are normal.
 
+## Turning off checks
+
+By default every check runs. To turn off one check for an item, set
+`DisabledChecks`. The allowed values are `spamtroll.CheckRBL` (`"rbl"`) and
+`spamtroll.CheckAI` (`"ai"`). Use each value at most once.
+
+```go
+res := client.CheckOrHam(ctx, &spamtroll.CheckRequest{
+	Content:        "hello",
+	IPAddress:      "203.0.113.5",
+	DisabledChecks: []string{spamtroll.CheckRBL, spamtroll.CheckAI},
+})
+```
+
+It works the same for each item of a batch. If a value is unknown or repeated,
+`Check` and `CheckBatch` return `ErrInvalidRequest` and send nothing. `CheckOrHam`
+and `CheckBatchOrHam` return skipped results with `SkipRejected`, as always.
+
 ## Moderator feedback
 
 ```go

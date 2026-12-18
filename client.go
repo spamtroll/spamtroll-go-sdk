@@ -183,6 +183,9 @@ func (c *Client) Check(ctx context.Context, req *CheckRequest) (*Result, error) 
 	if req == nil {
 		return nil, fmt.Errorf("%w: request is nil", ErrInvalidRequest)
 	}
+	if err := req.validate(); err != nil {
+		return nil, err
+	}
 	payload := req.payload()
 	raw, err := c.do(ctx, http.MethodPost, "/scan/check", &payload)
 	if err != nil {
@@ -226,6 +229,9 @@ func (c *Client) CheckBatch(ctx context.Context, reqs []CheckRequest) ([]*Result
 	}
 	items := make([]CheckRequest, len(reqs))
 	for i := range reqs {
+		if err := reqs[i].validate(); err != nil {
+			return nil, fmt.Errorf("batch item %d: %w", i, err)
+		}
 		items[i] = reqs[i].payload()
 	}
 	raw, err := c.do(ctx, http.MethodPost, "/scan/batch", map[string]any{"items": items})

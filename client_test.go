@@ -557,3 +557,105 @@ func TestOptions(t *testing.T) {
 		t.Fatal("trailing slash must be removed")
 	}
 }
+
+func TestDisabledChecksOmittedByDefault(t *testing.T) {
+	var raw string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		raw = string(b)
+		writeJSON(w, 200, blockedBody)
+	})
+	for _, req := range []*CheckRequest{
+		{Content: "x"},
+		{Content: "x", DisabledChecks: []string{}},
+	} {
+		if _, err := c.Check(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(raw, "disabled_checks") {
+			t.Fatalf("disabled_checks must be left out: %s", raw)
+		}
+	}
+}
+
+func TestDisabledChecksAreSent(t *testing.T) {
+	for name, checks := range map[string][]string{
+		"rbl":  {CheckRBL},
+		"ai":   {CheckAI},
+		"both": {CheckRBL, CheckAI},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got struct {
+				DisabledChecks []string `json:"disabled_checks"`
+			}
+			c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewDecoder(r.Body).Decode(&got)
+				writeJSON(w, 200, blockedBody)
+			})
+			if _, err := c.Check(context.Background(), &CheckRequest{Content: "x", DisabledChecks: checks}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(got.DisabledChecks, ",") != strings.Join(checks, ",") {
+				t.Fatalf("got %v, want %v", got.DisabledChecks, checks)
+			}
+		})
+	}
+}
+
+func TestDisabledChecksInBatch(t *testing.T) {
+	var got struct {
+		Items []map[string]any `json:"items"`
+	}
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"results":[{"status":"safe"},{"status":"safe"}]}}`)
+	})
+	_, err := c.CheckBatch(context.Background(), []CheckRequest{
+		{Content: "a"},
+		{Content: "b", DisabledChecks: []string{CheckRBL, CheckAI}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 {
+		t.Fatalf("bad items: %v", got.Items)
+	}
+	if _, ok := got.Items[0]["disabled_checks"]; ok {
+		t.Fatal("disabled_checks must be left out of the first item")
+	}
+	list, _ := got.Items[1]["disabled_checks"].([]any)
+	if len(list) != 2 || list[0] != "rbl" || list[1] != "ai" {
+		t.Fatalf("bad disabled_checks: %v", got.Items[1]["disabled_checks"])
+	}
+}
+
+func TestDisabledChecksValidation(t *testing.T) {
+	var calls int32
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		writeJSON(w, 200, blockedBody)
+	})
+	for name, checks := range map[string][]string{
+		"unknown":       {"spf"},
+		"empty value":   {""},
+		"wrong case":    {"RBL"},
+		"duplicate":     {CheckAI, CheckAI},
+		"valid+unknown": {CheckRBL, "dkim"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := CheckRequest{Content: "x", DisabledChecks: checks}
+			if _, err := c.Check(context.Background(), &req); !errors.Is(err, ErrInvalidRequest) {
+				t.Fatalf("Check: want ErrInvalidRequest, got %v", err)
+			}
+			if res, err := c.CheckBatch(context.Background(), []CheckRequest{{Content: "ok"}, req}); !errors.Is(err, ErrInvalidRequest) || res != nil {
+				t.Fatalf("CheckBatch: want ErrInvalidRequest, got %v", err)
+			}
+			if res := c.CheckOrHam(context.Background(), &req); !res.Skipped || res.SkipCategory != SkipRejected || res.ShouldBlock() {
+				t.Fatalf("CheckOrHam must fail open: %+v", res)
+			}
+		})
+	}
+	if n := atomic.LoadInt32(&calls); n != 0 {
+		t.Fatalf("invalid requests must not be sent, got %d calls", n)
+	}
+}

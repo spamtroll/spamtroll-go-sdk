@@ -1,6 +1,7 @@
 package spamtroll
 
 import (
+	"fmt"
 	"math"
 	"unicode/utf8"
 )
@@ -33,6 +34,14 @@ const (
 	StatusSafe       = "safe"
 )
 
+// Checks that you can turn off with CheckRequest.DisabledChecks.
+const (
+	// CheckRBL is the check against IP block lists.
+	CheckRBL = "rbl"
+	// CheckAI is the AI check.
+	CheckAI = "ai"
+)
+
 // CheckRequest is one item to scan.
 type CheckRequest struct {
 	// Content is the text to scan. It is required.
@@ -47,6 +56,25 @@ type CheckRequest struct {
 	RawMessage string `json:"raw_message,omitempty"`
 	// Headers are e-mail headers, such as From and Subject.
 	Headers map[string]string `json:"headers,omitempty"`
+	// DisabledChecks turns off checks for this item. The allowed values are
+	// CheckRBL and CheckAI, each at most once. When it is empty, all checks
+	// run. Check and CheckBatch return ErrInvalidRequest for other values.
+	DisabledChecks []string `json:"disabled_checks,omitempty"`
+}
+
+// validate checks the values of the request that the API would refuse.
+func (r *CheckRequest) validate() error {
+	seen := make(map[string]bool, len(r.DisabledChecks))
+	for _, name := range r.DisabledChecks {
+		if name != CheckRBL && name != CheckAI {
+			return fmt.Errorf("%w: disabled check %q must be %q or %q", ErrInvalidRequest, name, CheckRBL, CheckAI)
+		}
+		if seen[name] {
+			return fmt.Errorf("%w: disabled check %q is listed twice", ErrInvalidRequest, name)
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 // ContentTruncated reports whether the content is longer than MaxContentBytes.
@@ -57,6 +85,12 @@ func (r *CheckRequest) ContentTruncated() bool {
 // payload returns a copy of the request that is safe to send.
 func (r *CheckRequest) payload() CheckRequest {
 	p := *r
+	// Copy the list, so a change by the caller cannot alter the payload.
+	if len(p.DisabledChecks) > 0 {
+		p.DisabledChecks = append([]string(nil), p.DisabledChecks...)
+	} else {
+		p.DisabledChecks = nil
+	}
 	if p.Source == "" {
 		p.Source = SourceGeneric
 	}
