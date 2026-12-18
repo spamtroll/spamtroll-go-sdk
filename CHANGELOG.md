@@ -8,6 +8,8 @@ All notable changes to this project are written here. The format follows
 
 ### Added
 
+- `CheckRequest.DisabledChecks` (`disabled_checks`) turns off the `rbl` or `ai` check for an item, in `Check` and in batches. Use the `CheckRBL` and `CheckAI` constants. The field is left out when empty, so the default is the same as before. The SDK returns `ErrInvalidRequest` for an unknown or repeated value.
+
 ## [0.1.1] - 2026-12-01
 
 - Refer to the [Spamtroll limits and quotas FAQ](https://spamtroll.io/faq#limits) for current scan allowances and reset times.
@@ -18,7 +20,6 @@ All notable changes to this project are written here. The format follows
 - The README and the `SubmitFeedback` comment no longer state the feedback limits. They change with the plan, so both now link to the [FAQ](https://spamtroll.io/faq#limits).
 
 ### Added
-- `CheckRequest.DisabledChecks` (`disabled_checks`) turns off the `rbl` or `ai` check for an item, in `Check` and in batches. Use the `CheckRBL` and `CheckAI` constants. The field is left out when empty, so the default is the same as before. The SDK returns `ErrInvalidRequest` for an unknown or repeated value.
 - First version of the SDK, with no dependencies outside the standard library.
 - `Check` and `CheckOrHam` for `POST /scan/check`.
 - `CheckBatch` and `CheckBatchOrHam` for `POST /scan/batch`.
