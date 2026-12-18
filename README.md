@@ -1,5 +1,7 @@
 # Spamtroll Go SDK
 
+Maintained by [Przemek Peron](https://github.com/przemekperon).
+
 [![CI](https://github.com/spamtroll/spamtroll-go-sdk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/spamtroll/spamtroll-go-sdk/actions/workflows/ci.yml)
 [![Vulnerability check](https://github.com/spamtroll/spamtroll-go-sdk/actions/workflows/vulncheck.yml/badge.svg?branch=main)](https://github.com/spamtroll/spamtroll-go-sdk/actions/workflows/vulncheck.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/spamtroll/spamtroll-go-sdk.svg)](https://pkg.go.dev/github.com/spamtroll/spamtroll-go-sdk)
