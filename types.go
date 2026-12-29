@@ -75,7 +75,8 @@ type CheckRequest struct {
 // change the score or verdict. Whole numbers outside the documented ranges
 // are sent as-is and treated by the backend as unknown, never an error:
 // honeypot_filled (bool), fill_time_ms (0–86400000), account_age_seconds
-// (0–3153600000), prior_posts (0–10000000), posts_last_hour (0–10000) and
+// (0–3153600000), prior_posts (0–10000000), posts_last_hour (0–10000, not counting
+// the current post) and
 // link_count (0–10000).
 type ClientSignals struct {
 	HoneypotFilled    *bool  `json:"honeypot_filled,omitempty"`

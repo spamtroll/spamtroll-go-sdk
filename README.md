@@ -132,7 +132,7 @@ and `CheckBatchOrHam` return skipped results with `SkipRejected`, as always.
 `CheckRequest.Signals` is an optional, declared form/account context. Leave a
 field `nil` to omit it; a real `false` or `0` is sent. The fields are
 `HoneypotFilled`, `FillTimeMs` (0–86400000), `AccountAgeSeconds`
-(0–3153600000), `PriorPosts` (0–10000000), `PostsLastHour` (0–10000) and
+(0–3153600000), `PriorPosts` (0–10000000), `PostsLastHour` (0–10000, not counting the current post) and
 `LinkCount` (0–10000). Whole numbers outside a range are sent as-is and treated
 by the backend as unknown, never an error.
 
