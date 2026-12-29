@@ -60,6 +60,51 @@ type CheckRequest struct {
 	// CheckRBL and CheckAI, each at most once. When it is empty, all checks
 	// run. Check and CheckBatch return ErrInvalidRequest for other values.
 	DisabledChecks []string `json:"disabled_checks,omitempty"`
+	// Signals carries optional declared form/account context, read only by
+	// the form_signals stage. Nil omits the field, so old requests keep the
+	// exact response. A field left nil is omitted; false and 0 are sent.
+	// The values are unverified and emit CLIENT_* symbols with weight 0.
+	Signals *ClientSignals `json:"signals,omitempty"`
+}
+
+// ClientSignals is the optional, declared form/account context.
+//
+// Every field is a pointer so "omitted" is distinct from a real false or zero.
+// The integration asserts these values, Spamtroll cannot verify them. They
+// emit CLIENT_* symbols (category "form", hard shadow weight 0) and do not
+// change the score or verdict. Whole numbers outside the documented ranges
+// are sent as-is and treated by the backend as unknown, never an error:
+// honeypot_filled (bool), fill_time_ms (0–86400000), account_age_seconds
+// (0–3153600000), prior_posts (0–10000000), posts_last_hour (0–10000, not counting
+// the current post) and
+// link_count (0–10000).
+type ClientSignals struct {
+	HoneypotFilled    *bool  `json:"honeypot_filled,omitempty"`
+	FillTimeMs        *int64 `json:"fill_time_ms,omitempty"`
+	AccountAgeSeconds *int64 `json:"account_age_seconds,omitempty"`
+	PriorPosts        *int64 `json:"prior_posts,omitempty"`
+	PostsLastHour     *int64 `json:"posts_last_hour,omitempty"`
+	LinkCount         *int64 `json:"link_count,omitempty"`
+}
+
+func (s *ClientSignals) isEmpty() bool {
+	return s == nil || (s.HoneypotFilled == nil && s.FillTimeMs == nil && s.AccountAgeSeconds == nil &&
+		s.PriorPosts == nil && s.PostsLastHour == nil && s.LinkCount == nil)
+}
+
+func (s *ClientSignals) clone() *ClientSignals {
+	c := *s
+	if c.HoneypotFilled != nil {
+		v := *c.HoneypotFilled
+		c.HoneypotFilled = &v
+	}
+	for _, p := range []**int64{&c.FillTimeMs, &c.AccountAgeSeconds, &c.PriorPosts, &c.PostsLastHour, &c.LinkCount} {
+		if *p != nil {
+			v := **p
+			*p = &v
+		}
+	}
+	return &c
 }
 
 // validate checks the values of the request that the API would refuse.
@@ -90,6 +135,11 @@ func (r *CheckRequest) payload() CheckRequest {
 		p.DisabledChecks = append([]string(nil), p.DisabledChecks...)
 	} else {
 		p.DisabledChecks = nil
+	}
+	if p.Signals.isEmpty() {
+		p.Signals = nil
+	} else {
+		p.Signals = p.Signals.clone()
 	}
 	if p.Source == "" {
 		p.Source = SourceGeneric
@@ -127,6 +177,8 @@ type scanData struct {
 	AIClassification string   `json:"ai_classification"`
 	AIConfidence     float64  `json:"ai_confidence"`
 	AIThreatType     string   `json:"ai_threat_type"`
+	Degraded         bool     `json:"degraded"`
+	MissingStages    []string `json:"missing_stages"`
 	ProcessingTimeMs int64    `json:"processing_time_ms"`
 }
 
@@ -151,6 +203,11 @@ type Result struct {
 	AIClassification string
 	AIConfidence     float64
 	AIThreatType     string
+	// Degraded is true when at least one stage failed or panicked and the
+	// verdict is partial. MissingStages names those stages. Older servers do
+	// not send these fields, so Degraded is false and MissingStages is empty.
+	Degraded         bool
+	MissingStages    []string
 	ProcessingTimeMs int64
 
 	// Skipped is true when there is no verdict.
@@ -201,6 +258,8 @@ func newResult(d *scanData, scoreDivisor float64) *Result {
 		AIClassification: d.AIClassification,
 		AIConfidence:     d.AIConfidence,
 		AIThreatType:     d.AIThreatType,
+		Degraded:         d.Degraded,
+		MissingStages:    d.MissingStages,
 		ProcessingTimeMs: d.ProcessingTimeMs,
 	}
 }

@@ -4,6 +4,13 @@ All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `CheckRequest.Signals` (`*ClientSignals`) sends optional declared form/account context in `Check` and in batches. Pointer fields keep an omitted field distinct from a real `false` or `0`; `nil` or an empty `ClientSignals` omits the object. The backend emits `CLIENT_*` symbols at weight 0 and never changes the score or verdict.
+- `Result.Degraded` and `Result.MissingStages` expose the partial-verdict fields from `/scan/check` and `/scan/batch`. They are false/empty when an older server or skipped result does not send them.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
