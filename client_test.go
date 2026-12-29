@@ -659,3 +659,168 @@ func TestDisabledChecksValidation(t *testing.T) {
 		t.Fatalf("invalid requests must not be sent, got %d calls", n)
 	}
 }
+
+func TestSignalsOmittedByDefault(t *testing.T) {
+	var raw string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		raw = string(b)
+		writeJSON(w, 200, blockedBody)
+	})
+	for _, req := range []*CheckRequest{
+		{Content: "x"},
+		{Content: "x", Signals: &ClientSignals{}},
+	} {
+		if _, err := c.Check(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(raw, "signals") {
+			t.Fatalf("signals must be left out: %s", raw)
+		}
+	}
+}
+
+func TestSignalsAreSentIncludingZeroAndFalse(t *testing.T) {
+	got := make(chan map[string]any, 2)
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Signals map[string]any `json:"signals"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		got <- body.Signals
+		writeJSON(w, 200, blockedBody)
+	})
+	full := &CheckRequest{Content: "x", Signals: &ClientSignals{
+		HoneypotFilled:    boolPtr(false),
+		FillTimeMs:        int64Ptr(0),
+		AccountAgeSeconds: int64Ptr(0),
+		PriorPosts:        int64Ptr(0),
+		PostsLastHour:     int64Ptr(0),
+		LinkCount:         int64Ptr(0),
+	}}
+	if _, err := c.Check(context.Background(), full); err != nil {
+		t.Fatal(err)
+	}
+	signals := <-got
+	for _, field := range []string{"honeypot_filled", "fill_time_ms", "account_age_seconds", "prior_posts", "posts_last_hour", "link_count"} {
+		if _, ok := signals[field]; !ok {
+			t.Fatalf("missing %s in %v", field, signals)
+		}
+	}
+	if signals["honeypot_filled"] != false || signals["fill_time_ms"] != float64(0) || signals["link_count"] != float64(0) {
+		t.Fatalf("false and zero must be sent: %v", signals)
+	}
+
+	partial := &CheckRequest{Content: "x", Signals: &ClientSignals{PriorPosts: int64Ptr(-1), LinkCount: int64Ptr(10001)}}
+	if _, err := c.Check(context.Background(), partial); err != nil {
+		t.Fatal(err)
+	}
+	signals = <-got
+	if len(signals) != 2 {
+		t.Fatalf("omitted fields must be left out: %v", signals)
+	}
+	if _, ok := signals["honeypot_filled"]; ok {
+		t.Fatalf("nil honeypot_filled must be omitted: %v", signals)
+	}
+	if signals["prior_posts"] != float64(-1) || signals["link_count"] != float64(10001) {
+		t.Fatalf("out-of-range numbers must pass through: %v", signals)
+	}
+}
+
+func TestSignalsInBatch(t *testing.T) {
+	var got struct {
+		Items []map[string]any `json:"items"`
+	}
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"results":[{"status":"safe"},{"status":"safe"},{"status":"safe"}]}}`)
+	})
+	_, err := c.CheckBatch(context.Background(), []CheckRequest{
+		{Content: "a"},
+		{Content: "b", Signals: &ClientSignals{HoneypotFilled: boolPtr(false), FillTimeMs: int64Ptr(0)}},
+		{Content: "c", Signals: &ClientSignals{}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 3 {
+		t.Fatalf("bad items: %v", got.Items)
+	}
+	if _, ok := got.Items[0]["signals"]; ok {
+		t.Fatal("signals must be left out of the first item")
+	}
+	signals, _ := got.Items[1]["signals"].(map[string]any)
+	if len(signals) != 2 || signals["honeypot_filled"] != false || signals["fill_time_ms"] != float64(0) {
+		t.Fatalf("bad signals: %v", got.Items[1]["signals"])
+	}
+	if _, ok := got.Items[2]["signals"]; ok {
+		t.Fatal("empty signals must be left out of the third item")
+	}
+}
+
+func TestSignalsAreCopiedByPayload(t *testing.T) {
+	req := CheckRequest{Content: "x", Signals: &ClientSignals{FillTimeMs: int64Ptr(5)}}
+	p := req.payload()
+	*p.Signals.FillTimeMs = 9
+	if *req.Signals.FillTimeMs != 5 {
+		t.Fatalf("payload must not share signals with the caller: %d", *req.Signals.FillTimeMs)
+	}
+	empty := CheckRequest{Content: "x", Signals: &ClientSignals{}}
+	if empty.payload().Signals != nil {
+		t.Fatal("empty signals must be dropped from the payload")
+	}
+}
+
+func TestDegradedAndMissingStages(t *testing.T) {
+	body := `{"success":true,"data":{"status":"safe","degraded":true,` +
+		`"missing_stages":["bayes","ip_check"],` +
+		`"symbols":[{"name":"CLIENT_HONEYPOT_FILLED","score":0,"category":"form"},` +
+		`{"name":"EMAIL_DISPOSABLE","score":0,"category":"email"}]}}`
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, body) })
+	res, err := c.Check(context.Background(), &CheckRequest{Content: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Degraded || strings.Join(res.MissingStages, ",") != "bayes,ip_check" {
+		t.Fatalf("bad degradation: %+v", res)
+	}
+	if len(res.Symbols) != 2 || res.Symbols[0].Name != "CLIENT_HONEYPOT_FILLED" ||
+		res.Symbols[1].Name != "EMAIL_DISPOSABLE" || res.Symbols[0].Score != 0 {
+		t.Fatalf("declared symbols must be preserved: %+v", res.Symbols)
+	}
+}
+
+func TestDegradedAndMissingStagesInBatch(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, `{"success":true,"data":{"results":[`+
+			`{"status":"safe","degraded":true,"missing_stages":["bayes"]},`+
+			`{"status":"blocked","spam_score":20}]}}`)
+	})
+	results, err := c.CheckBatch(context.Background(), []CheckRequest{{Content: "a"}, {Content: "b"}})
+	if err != nil || len(results) != 2 {
+		t.Fatalf("results=%v err=%v", results, err)
+	}
+	if !results[0].Degraded || strings.Join(results[0].MissingStages, ",") != "bayes" {
+		t.Fatalf("first item must report degradation: %+v", results[0])
+	}
+	if results[1].Degraded || len(results[1].MissingStages) != 0 || !results[1].ShouldBlock() {
+		t.Fatalf("second item must keep the old shape: %+v", results[1])
+	}
+}
+
+func TestOlderServerWithoutDegradedFields(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, blockedBody) })
+	res, err := c.Check(context.Background(), &CheckRequest{Content: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Degraded || len(res.MissingStages) != 0 {
+		t.Fatalf("missing fields must read as not degraded: %+v", res)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func int64Ptr(v int64) *int64 { return &v }
