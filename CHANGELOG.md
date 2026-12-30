@@ -8,6 +8,7 @@ All notable changes to this project are written here. The format follows
 
 ### Added
 
+- `CheckRequest.Context` (`Kind`, `Title`, `Parent`) says what the content replies to or belongs to. The API gives it to the AI stage as a hint. The SDK cuts the values to the API limits on a character boundary, cleans `Kind`, and sends nothing when the context is empty. New constants `ContextForumReply`, `ContextComment`, `ContextEmail` and `MaxContext*Bytes`.
 - `CheckRequest.Signals` (`*ClientSignals`) sends optional declared form/account context in `Check` and in batches. Pointer fields keep an omitted field distinct from a real `false` or `0`; `nil` or an empty `ClientSignals` omits the object. The backend emits `CLIENT_*` symbols at weight 0 and never changes the score or verdict.
 - `Result.Degraded` and `Result.MissingStages` expose the partial-verdict fields from `/scan/check` and `/scan/batch`. They are false/empty when an older server or skipped result does not send them.
 
