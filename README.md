@@ -157,6 +157,44 @@ It works the same for each item of a batch. If a value is unknown or repeated,
 `Check` and `CheckBatch` return `ErrInvalidRequest` and send nothing. `CheckOrHam`
 and `CheckBatchOrHam` return skipped results with `SkipRejected`, as always.
 
+## Declared form signals
+
+`CheckRequest.Signals` is an optional, declared form/account context. Leave a
+field `nil` to omit it; a real `false` or `0` is sent. The fields are
+`HoneypotFilled`, `FillTimeMs` (0–86400000), `AccountAgeSeconds`
+(0–3153600000), `PriorPosts` (0–10000000), `PostsLastHour` (0–10000, not counting the current post) and
+`LinkCount` (0–10000). Whole numbers outside a range are sent as-is and treated
+by the backend as unknown, never an error.
+
+```go
+honeypot := false
+fill := int64(4200)
+prior := int64(12)
+signals := &spamtroll.ClientSignals{
+	HoneypotFilled: &honeypot,
+	FillTimeMs:     &fill,
+	PriorPosts:     &prior,
+}
+
+res := client.CheckOrHam(ctx, &spamtroll.CheckRequest{
+	Content: "hello",
+	Signals: signals,
+})
+```
+
+The values are unverified and emit informational `CLIENT_*` symbols (category
+`form`, weight 0); the server's e-mail domain check can likewise emit
+`EMAIL_DISPOSABLE` or `EMAIL_NO_MX` (category `email`, weight 0). None of them
+change the score or verdict; read them through `Result.Symbols` if you log
+them. Leaving `Signals` nil or empty omits the field, so older integrations
+and older servers behave exactly as before.
+
+When a stage fails or panics, the API returns a partial verdict with
+`Result.Degraded` set to `true` and the failed stage names in
+`Result.MissingStages`. Older servers do not send these fields: `Degraded` is
+then `false` and `MissingStages` is empty. `Degraded` does not change the
+verdict or fail-open behaviour.
+
 ## Moderator feedback
 
 ```go
