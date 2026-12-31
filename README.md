@@ -73,8 +73,9 @@ res := client.CheckOrHam(ctx, &spamtroll.CheckRequest{
 All three fields are optional: `Kind` (a short lowercase word, such as
 `forum_reply`, `comment` or `email`), `Title` (the thread, the item, or the
 e-mail subject, for example "Photo published on example.com") and `Parent` (the
-text being replied to). The SDK cuts long values to the API limits (32 bytes, 500
-bytes and 8 KB) and cleans `Kind`, so a long thread never makes a scan fail.
+text being replied to). The SDK repairs invalid UTF-8 and cuts long values to the API limits (32 bytes, 500
+bytes and 8 KB), cleans `Kind`, and omits blank `Title` or `Parent`, so a
+long thread never makes a scan fail.
 
 Only the AI stage reads the context, and only when the other checks cannot
 decide. It is a hint: it never makes spam safe. The text is treated as untrusted,

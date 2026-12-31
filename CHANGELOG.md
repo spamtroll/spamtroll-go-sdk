@@ -12,6 +12,10 @@ All notable changes to this project are written here. The format follows
 - `CheckRequest.Signals` (`*ClientSignals`) sends optional declared form/account context in `Check` and in batches. Pointer fields keep an omitted field distinct from a real `false` or `0`; `nil` or an empty `ClientSignals` omits the object. The backend emits `CLIENT_*` symbols at weight 0 and never changes the score or verdict.
 - `Result.Degraded` and `Result.MissingStages` expose the partial-verdict fields from `/scan/check` and `/scan/batch`. They are false/empty when an older server or skipped result does not send them.
 
+### Fixed
+
+- `CheckRequest.Content`, `Context.Title` and `Context.Parent` with invalid UTF-8 are repaired before being cut to the API byte limits. Previously `json.Marshal` replaced bad bytes with U+FFFD after the cut, which could push the encoded request over the limit. `Context.Title` and `Context.Parent` that contain only whitespace are now omitted like in the PHP SDK. Valid UTF-8 produces the same payload as before.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added
