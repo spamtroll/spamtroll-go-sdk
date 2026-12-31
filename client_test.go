@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func newTestClient(t *testing.T, h http.HandlerFunc, opts ...Option) (*Client, *httptest.Server) {
@@ -396,6 +397,47 @@ func TestInvalidUTF8IsStillSent(t *testing.T) {
 	}
 }
 
+func TestInvalidUTF8IsRepairedBeforeCuttingContent(t *testing.T) {
+	var got string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Content string }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		got = b.Content
+		writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+	})
+	for name, raw := range map[string]string{
+		"invalid byte at the limit": strings.Repeat("a", MaxContentBytes-1) + "\xe9",
+		"long invalid text":         strings.Repeat("a\xe9", MaxContentBytes),
+	} {
+		req := &CheckRequest{Content: raw}
+		if _, err := c.Check(context.Background(), req); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("%s: sent content is not valid UTF-8", name)
+		}
+		if len(got) > MaxContentBytes {
+			t.Errorf("%s: sent content is %d bytes, limit is %d", name, len(got), MaxContentBytes)
+		}
+		if req.Content != raw {
+			t.Errorf("%s: the caller's request must not change", name)
+		}
+	}
+}
+
+func TestValidUTF8ContentIsUnchanged(t *testing.T) {
+	content := "Zażółć gęślą jaźń — ąęż"
+	got := (&CheckRequest{Content: content}).payload()
+	if got.Content != content {
+		t.Fatalf("content changed: got %q, want %q", got.Content, content)
+	}
+	long := strings.Repeat("ą", MaxContentBytes)
+	got = (&CheckRequest{Content: long}).payload()
+	if got.Content != long[:MaxContentBytes] {
+		t.Fatalf("long valid content was cut differently")
+	}
+}
+
 func TestBatch(t *testing.T) {
 	var gotPath string
 	var gotBody struct {
@@ -692,6 +734,61 @@ func TestNoContextIsNotSent(t *testing.T) {
 		if _, ok := raw["context"]; ok {
 			t.Errorf("%s: context should be omitted, got %s", name, raw["context"])
 		}
+	}
+}
+
+func TestBlankContextFieldsAreOmittedLikePHP(t *testing.T) {
+	var got struct {
+		Context map[string]string `json:"context"`
+	}
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+	})
+	if _, err := c.Check(context.Background(), &CheckRequest{
+		Content: "hi",
+		Context: &Context{Kind: " comment ", Title: " \t\n", Parent: "  "},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Context) != 1 || got.Context["kind"] != "comment" {
+		t.Fatalf("context = %#v, want only kind", got.Context)
+	}
+}
+
+func TestInvalidUTF8InContextIsRepairedBeforeCutting(t *testing.T) {
+	var got struct{ Context Context }
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		writeJSON(w, 200, `{"success":true,"data":{"status":"safe"}}`)
+	})
+	ctx := &Context{
+		Title:  strings.Repeat("a", MaxContextTitleBytes-1) + "\xe9",
+		Parent: strings.Repeat("a\xe9", MaxContextParentBytes),
+	}
+	if _, err := c.Check(context.Background(), &CheckRequest{Content: "hi", Context: ctx}); err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(got.Context.Title + got.Context.Parent) {
+		t.Error("sent context is not valid UTF-8")
+	}
+	if len(got.Context.Title) > MaxContextTitleBytes {
+		t.Errorf("title is %d bytes, limit is %d", len(got.Context.Title), MaxContextTitleBytes)
+	}
+	if len(got.Context.Parent) > MaxContextParentBytes {
+		t.Errorf("parent is %d bytes, limit is %d", len(got.Context.Parent), MaxContextParentBytes)
+	}
+	if len(ctx.Title) != MaxContextTitleBytes || len(ctx.Parent) != 2*MaxContextParentBytes {
+		t.Error("the caller's context must not change")
+	}
+}
+
+func TestValidUTF8ContextIsUnchanged(t *testing.T) {
+	title := "Tytuł wątku — żółć"
+	parent := "Rodzic wątku — gęślą jaźń"
+	got := (&Context{Title: title, Parent: parent}).payload()
+	if got == nil || got.Title != title || got.Parent != parent {
+		t.Fatalf("context changed: %+v", got)
 	}
 }
 

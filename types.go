@@ -158,7 +158,7 @@ func (r *CheckRequest) validate() error {
 
 // ContentTruncated reports whether the content is longer than MaxContentBytes.
 func (r *CheckRequest) ContentTruncated() bool {
-	return len(r.Content) > MaxContentBytes
+	return len(strings.ToValidUTF8(r.Content, "\uFFFD")) > MaxContentBytes
 }
 
 // payload returns a copy of the request that is safe to send.
@@ -178,13 +178,9 @@ func (r *CheckRequest) payload() CheckRequest {
 	if p.Source == "" {
 		p.Source = SourceGeneric
 	}
-	if len(p.Content) > MaxContentBytes {
-		cut := MaxContentBytes
-		for cut > 0 && !utf8.RuneStart(p.Content[cut]) {
-			cut--
-		}
-		p.Content = p.Content[:cut]
-	}
+	// json.Marshal replaces bytes that are not valid UTF-8 with U+FFFD, so
+	// repair them first; otherwise the encoded text can exceed the API limit.
+	p.Content = cutBytes(strings.ToValidUTF8(p.Content, "\uFFFD"), MaxContentBytes)
 	p.Context = r.Context.payload()
 	return p
 }
@@ -198,13 +194,24 @@ func (c *Context) payload() *Context {
 	}
 	p := Context{
 		Kind:   cleanKind(c.Kind),
-		Title:  cutBytes(c.Title, MaxContextTitleBytes),
-		Parent: cutBytes(c.Parent, MaxContextParentBytes),
+		Title:  cleanTextField(c.Title, MaxContextTitleBytes),
+		Parent: cleanTextField(c.Parent, MaxContextParentBytes),
 	}
-	if p.Kind == "" && strings.TrimSpace(p.Title) == "" && strings.TrimSpace(p.Parent) == "" {
+	if p.Kind == "" && p.Title == "" && p.Parent == "" {
 		return nil
 	}
 	return &p
+}
+
+// cleanTextField repairs invalid UTF-8, drops a value that is only whitespace
+// like the PHP SDK, and cuts the rest to max bytes without splitting a
+// character.
+func cleanTextField(s string, max int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if strings.TrimSpace(s) == "" {
+		return ""
+	}
+	return cutBytes(s, max)
 }
 
 // cleanKind lowercases a kind and replaces every run of characters the API
